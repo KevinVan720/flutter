@@ -13,6 +13,8 @@
 #include "flutter/display_list/effects/dl_runtime_effect_skia.h"
 #include "flutter/display_list/skia/dl_sk_conversions.h"
 #include "flutter/third_party/skia/include/core/SkColorSpace.h"
+#include "flutter/third_party/skia/include/core/SkMatrix.h"
+#include "flutter/third_party/skia/include/core/SkRRect.h"
 #include "flutter/third_party/skia/include/core/SkSamplingOptions.h"
 #include "flutter/third_party/skia/include/core/SkTileMode.h"
 #include "flutter/third_party/skia/include/effects/SkRuntimeEffect.h"
@@ -441,6 +443,32 @@ TEST(DisplayListSkConversions, ToSkRSTransform) {
     EXPECT_FLOAT_EQ(sk_quad[2].fY, dl_quad[3].y) << i;
     EXPECT_FLOAT_EQ(sk_quad[3].fX, dl_quad[2].x) << i;
     EXPECT_FLOAT_EQ(sk_quad[3].fY, dl_quad[2].y) << i;
+  }
+}
+
+// Skia clips to a rounded rectangle with one shader if its radii are equal and
+// with another one, or with a mask made on the CPU, if they aren't. Rounding
+// errors must not make the difference when a clip moves across the screen.
+//
+// See SK_SUPPORT_LEGACY_RRECT_TRANSFORM in skia/flutter_defines.gni.
+TEST(DisplayListSkConversions, TransformingSkRRectKeepsEqualRadiiEqual) {
+  const SkRect rect = SkRect::MakeXYWH(16, 16, 370, 200);
+  const SkVector top_radii[4] = {{24, 24}, {24, 24}, {0, 0}, {0, 0}};
+  const SkRRect all_rounded = SkRRect::MakeRectXY(rect, 24, 24);
+  const SkRRect top_rounded = SkRRect::MakeRectRadii(rect, top_radii);
+
+  for (int i = 0; i < 100; i++) {
+    const SkMatrix matrix = SkMatrix::ScaleTranslate(3, 3, 0, i * 0.7f);
+
+    std::optional<SkRRect> all = all_rounded.transform(matrix);
+    ASSERT_TRUE(all.has_value()) << i;
+    EXPECT_TRUE(all->isSimple()) << i;
+
+    std::optional<SkRRect> top = top_rounded.transform(matrix);
+    ASSERT_TRUE(top.has_value()) << i;
+    const SkVector radii = top->radii(SkRRect::kUpperLeft_Corner);
+    EXPECT_EQ(radii.fX, radii.fY) << i;
+    EXPECT_EQ(radii, top->radii(SkRRect::kUpperRight_Corner)) << i;
   }
 }
 
